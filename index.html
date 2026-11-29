@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ぽっぽデュエル</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <section id="title" class="screen on">
+    <div class="logo">ぽっぽデュエル<small>HATO CARD BATTLE</small></div>
+    <div class="fan" id="fan"></div>
+    <button class="tbtn main" onclick="casualStart()">カジュアルデュエル</button>
+    <button class="tbtn main" style="background:linear-gradient(180deg,#e07fb3,#a53a73);color:#fff;box-shadow:0 4px 0 #5e1b3f" onclick="packModeStart()">パック開封モード</button>
+    <div class="pksub" id="packinfo"></div>
+    <button class="tbtn main" style="background:linear-gradient(180deg,#6fb0ff,#3d7bd9);color:#fff;box-shadow:0 4px 0 #1d4a8f" onclick="onlineOpen()">ともだちと対戦</button>
+    <button class="tbtn" onclick="openGallery()">カード図鑑</button>
+    <button class="tbtn" onclick="showRules()">ルール</button>
+    <div class="credit">Illustrations © HatoUsapo ／ 個人で遊ぶ用</div>
+  </section>
+
+  <section id="game" class="screen">
+    <div class="side cpu">
+      <div class="hdr" id="hdr1"></div>
+      <div class="row" id="st1"></div>
+      <div class="row" id="m1"></div>
+    </div>
+    <div class="mid" id="mid"></div>
+    <div class="side me">
+      <div class="row" id="m0"></div>
+      <div class="row" id="st0"></div>
+      <div class="hdr" id="hdr0"></div>
+    </div>
+    <div class="hand" id="hand"></div>
+  </section>
+
+  <section id="gallery" class="screen">
+    <div class="gtop">
+      <button class="btn" onclick="show('title')">← 戻る</button>
+      <div class="tabs" id="gtabs"></div>
+    </div>
+    <div class="grid" id="ggrid"></div>
+  </section>
+
+  <section id="packs" class="screen"></section>
+
+  <section id="online" class="screen">
+    <div class="gtop"><button class="btn" onclick="netCleanup();show('title');refreshTitle()">← タイトル</button></div>
+    <div class="pkhead" style="text-align:center">ともだちと対戦</div>
+    <div class="pksub" style="text-align:center">片方が部屋を作り、もう片方がコードを入れて参加するぽ</div>
+    <div id="olobby"></div>
+  </section>
+
+  <section id="builder" class="screen">
+    <div class="btop">
+      <div class="brow">
+        <button class="btn" onclick="show('title');refreshTitle()">← タイトル</button>
+        <div style="flex:1"></div>
+        <button class="btn" onclick="autoDeck()">おまかせ</button>
+        <button class="btn" onclick="clearDeck()">全部外す</button>
+      </div>
+      <div class="brow" style="margin-top:8px">
+        <div class="dcount" id="dcount"></div>
+        <div class="dbreak" id="dbreak"></div>
+      </div>
+      <div class="tabs" id="btabs" style="margin-top:8px"></div>
+    </div>
+    <div class="pksub" style="text-align:left">タップでデッキに出し入れ／ⓘで詳細。デッキは20〜30枚。</div>
+    <div class="bgrid" id="bgrid"></div>
+    <div style="text-align:center;margin-top:24px"><button class="btn red" onclick="resetCollection()">コレクションを捨てて最初から</button></div>
+    <div class="bfoot"><button class="tbtn main" id="bduel" onclick="packDuel()">このデッキでデュエル！</button></div>
+  </section>
+</div>
+<div id="modal"></div>
+<div id="fx"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+// cards.json を読み込んでから game.js → net.js の順に起動する
+fetch('cards.json').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(d=>{
+  window.CARDS=d;
+  for(const src of ['game.js','net.js']){ const s=document.createElement('script'); s.src=src; s.async=false; document.body.appendChild(s); }
+}).catch(e=>{
+  document.body.insertAdjacentHTML('afterbegin','<p style="color:#f88;padding:16px">カードデータを読み込めませんでした。ファイルを直接開くのではなく、Webサーバー経由で開いてください。('+e.message+')</p>');
+});
+</script>
+</body>
+</html>

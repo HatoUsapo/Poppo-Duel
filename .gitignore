@@ -1,0 +1,6 @@
+# 公開しないもの（ゲームの動作には不要）
+poppo_duel.html
+hatos/
+.claude/
+Thumbs.db
+desktop.ini
