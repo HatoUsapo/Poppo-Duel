@@ -1,7 +1,7 @@
 /* ===== 通信対戦（PeerJS / WebRTC） =====
  * ホスト（部屋を作った側）がゲームを進行する。p0=ホスト, p1=ゲスト。
- * ゲスト → ホスト : hello（名前・デッキ）, act（操作）, trapAns（おやつしごとを使うか）
- * ホスト → ゲスト : state（ゲスト視点の盤面）, flash / float（演出）, trap（おやつしごとの確認）, over（勝敗）
+ * ゲスト → ホスト : hello（名前・デッキ）, act（操作）, trapAns（まちぶせしごとを使うか）
+ * ホスト → ゲスト : state（ゲスト視点の盤面）, flash / float（演出）, trap（まちぶせしごとの確認）, over（勝敗）
  * 伏せカード・手札・山札の中身は相手に送らない。
  */
 const NET_PREFIX = 'poppoduel-v1-';
@@ -141,21 +141,21 @@ function netRematch(){
   const hostDeck = NET.hostDeck || randomDeckIds('normal');
   newGame(hostDeck, NET.guestDeck, 'normal', 'online', {names:[NET.name, NET.guestName]});
 }
-// ホスト：おやつしごとを使うかゲストに聞く
+// ホスト：まちぶせしごとを使うかゲストに聞く
 function netAskTrap(usable,type,ctx){
   return new Promise(res=>{
     if(!NET || !NET.conn){ res(null); return; }
     NET.trapRes = i => res(i==null ? null : usable.find(x=>x.i===i) || null);
     const src = type==='attack'?ctx.attacker:ctx.card;
-    netSend({t:'trap',type,src:src.uid,srcId:src.id,tgt:ctx.target?ctx.target.uid:null,opts:usable.map(x=>({i:x.i,name:x.c.name}))});
+    netSend({t:'trap',type,src:src.uid,srcId:src.id,tgt:ctx.target?ctx.target.uid:null,opts:usable.map(x=>({i:x.i,name:x.c.name,cost:costLabel(x.c)}))});
   });
 }
-// ゲスト：おやつしごとの確認モーダルを出して返事する
+// ゲスト：まちぶせしごとの確認モーダルを出して返事する
 async function guestTrap(m){
   const src = findCard(m.src) || byId[m.srcId];
   const tgt = m.tgt!=null ? findCard(m.tgt) : null;
   if(!src) { netSend({t:'trapAns',i:null}); return; }
-  const v = await trapModal(m.type, src, tgt, (m.opts||[]).map(o=>({name:escName(o.name)||'おやつしごと',value:o.i})));
+  const v = await trapModal(m.type, src, tgt, (m.opts||[]).map(o=>({name:escName(o.name)||'まちぶせしごと',cost:escName(o.cost),value:o.i})));
   netSend({t:'trapAns',i:v==null?null:v});
 }
 

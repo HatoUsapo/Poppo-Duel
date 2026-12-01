@@ -28,23 +28,42 @@ function atkOf(c){
 function maxHpOf(c){return Math.max(1,c.hp + c.hpMod)}
 function hpOf(c){return maxHpOf(c) - c.dmg}
 function maxAtk(c){return c.eff==='double'?2:1}
-/* ---------- ごはん・おやつ ---------- */
-// kind: 'spell' = ごはんしごと（自分のターンに使う）, 'trap' = おやつしごと（伏せて相手ターンにも使える）
+/* ---------- ごはん・おやつ・出勤ハト ---------- */
+// 場所：おうち（P.deck）→ 公園（P.m / P.st）→ 職場（P.gy：倒されたハトと使い終わったしごと）
+// kind: 'spell' = しごと（自分のターンに使う）, 'trap' = まちぶせしごと（伏せて相手の行動に合わせて使う）
+// ハトは🍚🍬で召喚。しごとは「職場にいるハト（出勤ハト）」で払い、使ったハトはおうちの一番下に帰る
 const INCOME = {g:3, o:1};          // 毎ターンの基本補充
-const WORK_COST = {spell:{g:3}, trap:{o:1}};
 const REACTIVE = ['negate','negateEnd','killAttacker','negateHeal','hatoCheck','escape','pitfall','aura','counterSpell'];
-const G_ICON='🍚', O_ICON='🍬';
+const G_ICON='🍚', O_ICON='🍬', W_ICON='💼';
+// しごとの値段（出勤ハトの数）。強いものほど高い
+const WORK_PRICE = {draw:1, heal:1, drawheal:1, drawheal2:1, equipheal:1, tmp:1, tmpAll:1,
+  negate:1, negateHeal:1, hatoCheck:1, aura:1, escape:1,
+  equip:2, overtime:2, negateEnd:2, eatST:2, counterSpell:2, bounce:2, pitfall:2,
+  destroyTop:3, wipe:3, killAttacker:3};
+const RES_COST = {res_01:{g:3}, res_02:{g:3}, res_03:{g:3}, res_04:{g:3}, res_05:{o:1}};   // 補充カードは🍚🍬で払う
 function isReactive(c){return c.kind==='trap' && REACTIVE.includes(c.eff)}
 function isFarm(c){return c.eff==='farmG'||c.eff==='farmO'}
 // ノーマルのハト：★の数だけごはん。効果ハト：★の数だけおやつ
 function costOf(c){
   if(c.cost) return c.cost;
   if(c.kind==='monster') return c.eff ? {o:c.level} : {g:c.level};
-  return WORK_COST[c.kind]||{};
+  if(RES_COST[c.id]) return RES_COST[c.id];
+  return {w: WORK_PRICE[c.eff] + (c.eff==='draw' && c.val>=2 ? 1 : 0) || 1};
 }
-function costLabel(c){const k=costOf(c); return k.g!=null?`${G_ICON}${k.g}`:k.o!=null?`${O_ICON}${k.o}`:''}
-function canPay(pi,c){const k=costOf(c), P=G.p[pi]; return (P.gohan||0)>=(k.g||0) && (P.oyatsu||0)>=(k.o||0)}
-function pay(pi,c){const k=costOf(c), P=G.p[pi]; P.gohan-=(k.g||0); P.oyatsu-=(k.o||0)}
+function costKind(c){const k=costOf(c); return k.g!=null?'g':k.o!=null?'o':'w'}
+function costLabel(c){const k=costOf(c); return k.g!=null?`${G_ICON}${k.g}`:k.o!=null?`${O_ICON}${k.o}`:`${W_ICON}${k.w}`}
+// 出勤ハト：職場にいるハトの数
+function workers(pi){return G.p[pi].gy.filter(c=>c.kind==='monster').length}
+function canPay(pi,c){const k=costOf(c), P=G.p[pi]; return (P.gohan||0)>=(k.g||0) && (P.oyatsu||0)>=(k.o||0) && workers(pi)>=(k.w||0)}
+function pay(pi,c){
+  const k=costOf(c), P=G.p[pi]; P.gohan-=(k.g||0); P.oyatsu-=(k.o||0);
+  if(k.w){   // 職場に早く来たハトから、おうち（山札の一番下）に帰る
+    const back=[];
+    for(let n=0;n<k.w;n++){ const i=P.gy.findIndex(x=>x.kind==='monster'); if(i<0) break; back.push(P.gy.splice(i,1)[0]); }
+    back.forEach(x=>{ resetInst(x); P.deck.unshift(x); });
+    if(back.length) log(`${back.map(x=>`「${x.name}」`).join('')}がしごとを終えておうちに帰った`);
+  }
+}
 function incomeOf(pi){
   const P=G.p[pi]; let g=INCOME.g, o=INCOME.o;
   P.st.forEach(c=>{ if(c && c.faceUp){ if(c.eff==='farmG') g+=c.val; if(c.eff==='farmO') o+=c.val; } });
@@ -60,34 +79,49 @@ function rarity(c){
   if(c.kind==='monster') return c.level>=7?'UR':c.level>=5?'R':(c.eff?'UC':'C');
   return STRONG.includes(c.eff)?'R':'UC';
 }
+// 遊べるカード：今は「基本セット」だけ（cards.json の set:"basic"）。ほかのカードはデータに残してあり、あとで追加する
+const PLAY = DB.filter(c=>c.set==='basic');
 const POOL={C:[],UC:[],R:[],UR:[]};
-DB.forEach(c=>{c.rar=rarity(c); POOL[c.rar].push(c.id);});
-const DIFF={easy:{label:'やさしい',desc:'CPUは弱いハト中心・おやつしごとをよく忘れる',packs:7},
+DB.forEach(c=>{c.rar=rarity(c);});
+PLAY.forEach(c=>POOL[c.rar].push(c.id));
+const DIFF={easy:{label:'やさしい',desc:'CPUは弱いハト中心・まちぶせしごとをよく忘れる',packs:7},
             normal:{label:'ふつう',desc:'あなたと同じ条件のデッキ',packs:10},
-            hard:{label:'つよい',desc:'CPUは強いハト中心・ボス2体入り',packs:13}};
+            hard:{label:'つよい',desc:'CPUは強いハト中心',packs:13}};
 function monVal(c){return c.atk + c.hp*0.8 + (c.eff?1:0)}
 const isRes = c => ['farmG','farmO','gainG','gainO'].includes(c.eff);
+// 30枚のデッキ。同じカードは2枚まで。コストごとの枚数を決めて、序盤に出せるハトが来やすいようにする
+const DECK_CURVE = {
+  g:{1:2, 2:4, 3:4, 4:3, 5:1, 6:1, 8:1},   // ノーマル16体（🍚コスト別）
+  o:{1:3, 2:2, 3:1},                        // 効果6体（🍬コスト別）
+  res:2, work:3, trap:3                     // 補充・しごと・まちぶせ
+};
 function randomDeckIds(level){
-  const ms=DB.filter(c=>c.kind==='monster');
-  let vanLow=ms.filter(c=>!c.eff && c.level<=4).sort((a,b)=>monVal(a)-monVal(b));
-  const cut=Math.floor(vanLow.length*0.6);
-  if(level==='easy') vanLow=vanLow.slice(0,cut);
-  if(level==='hard') vanLow=vanLow.slice(vanLow.length-cut);
-  // [ノーマル★1-4, ノーマル★5+, 効果★1-4, 効果★5+, ごはんしごと, おやつしごと(伏せ), 補充]
-  const cfg={easy:[15,1,4,0,4,2,4],normal:[13,2,5,1,3,3,3],hard:[12,3,5,2,3,3,2]}[level];
-  let sp=DB.filter(c=>c.kind==='spell' && !isRes(c)), tr=DB.filter(isReactive), res=DB.filter(isRes);
-  if(level==='easy'){ sp=sp.filter(c=>!STRONG.includes(c.eff)); tr=tr.filter(c=>!STRONG.includes(c.eff)); }
-  return [...shuffle(vanLow).slice(0,cfg[0]),
-    ...shuffle(ms.filter(c=>!c.eff && c.level>=5)).slice(0,cfg[1]),
-    ...shuffle(ms.filter(c=>c.eff && c.level<=4)).slice(0,cfg[2]),
-    ...shuffle(ms.filter(c=>c.eff && c.level>=5)).slice(0,cfg[3]),
-    ...shuffle(sp).slice(0,cfg[4]),...shuffle(tr).slice(0,cfg[5]),
-    ...Array.from({length:cfg[6]},()=>res[Math.random()*res.length|0])].map(c=>c.id);
+  const out=[], cnt={};
+  const take=(pool,n)=>{
+    pool=pool.slice().sort((a,b)=>monVal(a)-monVal(b));
+    const h=Math.ceil(pool.length/2);
+    if(level==='easy' && pool.length>2) pool=pool.slice(0,h);       // やさしい：弱め半分から
+    if(level==='hard' && pool.length>2) pool=pool.slice(pool.length-h); // つよい：強め半分から
+    for(let k=0,guard=0;k<n && guard<50;guard++){
+      const c=pool[Math.random()*pool.length|0]; if(!c) break;
+      if((cnt[c.id]||0)>=2) continue;
+      cnt[c.id]=(cnt[c.id]||0)+1; out.push(c.id); k++;
+    }
+  };
+  const ms=PLAY.filter(c=>c.kind==='monster');
+  for(const [lv,n] of Object.entries(DECK_CURVE.g)) take(ms.filter(c=>!c.eff && c.level==lv), n);
+  for(const [lv,n] of Object.entries(DECK_CURVE.o)) take(ms.filter(c=>c.eff && c.level==lv), n);
+  take(PLAY.filter(isRes), DECK_CURVE.res);
+  take(PLAY.filter(c=>c.kind==='spell' && !isRes(c)), DECK_CURVE.work);
+  take(PLAY.filter(isReactive), DECK_CURVE.trap);
+  // 足りなければ（プールが小さい時）ノーマルのハトで埋める
+  for(let guard=0; out.length<30 && guard<200; guard++){ const c=ms[Math.random()*ms.length|0]; if((cnt[c.id]||0)<2){cnt[c.id]=(cnt[c.id]||0)+1; out.push(c.id);} }
+  return out;
 }
 function deckFromIds(ids,owner){return shuffle(ids.map(id=>inst(id,owner)))}
 function openPackIds(){
   const r=a=>a[Math.random()*a.length|0];
-  const stUC=DB.filter(c=>c.kind!=='monster'&&c.rar==='UC').map(c=>c.id), stR=DB.filter(c=>c.kind!=='monster'&&c.rar==='R').map(c=>c.id);
+  const stUC=PLAY.filter(c=>c.kind!=='monster'&&c.rar==='UC').map(c=>c.id), stR=PLAY.filter(c=>c.kind!=='monster'&&c.rar==='R').map(c=>c.id);
   const monUC=POOL.UC.filter(id=>byId[id].kind==='monster');
   const ids=[r(POOL.C),r(POOL.C),Math.random()<0.4?r(monUC):r(POOL.C),Math.random()<0.25?r(stR):r(stUC),Math.random()<0.15?r(POOL.UR):r(POOL.R)];
   return ids;
@@ -139,15 +173,15 @@ function cardHTML(c, opt={}){
   if(!opt.small){
     if(opt.field) inner += `<div class="bar split">${statBar(c)}</div>`;
     else inner += c.kind==='monster'
-      ? `<div class="bar split"><span class="blv ${c.eff?'o':'g'}">${costLabel(c)}</span><span class="batk">⚔${c.atk} ♥${c.hp}</span></div>`
-      : `<div class="bar split"><span class="blv ${c.kind==='spell'?'g':'o'}">${costLabel(c)}</span><span>しごと</span></div>`;
+      ? `<div class="bar split"><span class="blv ${costKind(c)}">${costLabel(c)}</span><span class="batk">⚔${c.atk} ♥${c.hp}</span></div>`
+      : `<div class="bar split"><span class="blv ${costKind(c)}">${costLabel(c)}</span><span>しごと</span></div>`;
   }
   return `<div class="${cls.join(' ')}">${inner}</div>`;
 }
 function bigHTML(c){
   const f = frame(c);
   const type = c.kind==='monster' ? `【鳩族／${c.attr}${c.eff?'／効果':''}】`
-    : c.kind==='spell' ? '【ごはんしごと】' : isReactive(c) ? '【おやつしごと／伏せて相手ターンに使う】' : '【おやつしごと】';
+    : isReactive(c) ? '【まちぶせしごと／伏せて相手の行動に合わせて使う】' : isRes(c) ? '【しごと／ごはん・おやつ】' : '【しごと】';
   let ad = '';
   if(c.kind==='monster'){
     const live = G && onField(c);
@@ -157,7 +191,7 @@ function bigHTML(c){
   }
   return `<div class="big ${f}">
     <div class="bn">${c.name}<span>${c.rar}</span></div>
-    <div class="stars">${c.kind==='monster'?'★'.repeat(c.level)+'　':''}<span class="cost ${costOf(c).g!=null?'g':'o'}">コスト ${costLabel(c)}</span></div>
+    <div class="stars">${c.kind==='monster'?'★'.repeat(c.level)+'　':''}<span class="cost ${costKind(c)}">コスト ${costLabel(c)}</span></div>
     <div class="pic"><img src="${c.img}"></div>
     <div class="txt"><b>${type}</b>${c.text}${c.tmpArt?'<br><small style="opacity:.6">（絵は仮）</small>':''}</div>${ad}</div>`;
 }
@@ -166,7 +200,7 @@ function hdrHTML(pi){
   const pct = Math.max(0,Math.min(100,P.lp/START_LP*100));
   return `<div class="nm">${P.name}</div>
     <div class="lpbox"><div class="lpnum">LP ${P.lp}</div><div class="lpbar"><i style="width:${pct}%"></i></div></div>
-    <div class="chips"><div class="chip res">${G_ICON}${P.gohan} ${O_ICON}${P.oyatsu}</div>${pi===1?`<div class="chip">手${P.hand.length}</div>`:''}<div class="chip">山 ${P.deck.length}</div><div class="chip" onclick="showGY(${pi})">墓 ${P.gy.length}</div></div>`;
+    <div class="chips"><div class="chip res">${G_ICON}${P.gohan} ${O_ICON}${P.oyatsu} ${W_ICON}${workers(pi)}</div>${pi===1?`<div class="chip">手${P.hand.length}</div>`:''}<div class="chip" title="おうち（山札）">🏠${P.deck.length}</div><div class="chip" title="職場" onclick="showGY(${pi})">🏢${P.gy.length}</div></div>`;
 }
 function render(){
   if(!G) return;
@@ -253,7 +287,7 @@ function selDone(v){const s=G.sel; if(!s) return; G.sel=null; render(); s.res(v)
 function draw(pi,n=1){
   const P=G.p[pi];
   for(let k=0;k<n;k++){
-    if(!P.deck.length){ log(`${P.name}の山札が尽きた！`); gameOver(1-pi); return; }
+    if(!P.deck.length){ log(`${P.name}のおうちのハトがいなくなった！`); gameOver(1-pi); return; }
     P.hand.push(P.deck.pop());
   }
 }
@@ -315,8 +349,8 @@ async function onSummonEffect(pi,c){
 function spellNeeds(c){
   return {equip:'own',equipheal:'own',tmp:'own',bounce:'oppM',eatST:'oppST'}[c.eff]||null;
 }
-const workName = c => c.kind==='spell' ? 'ごはんしごと' : 'おやつしごと';
-// 自分のメインフェイズに使えるか（手札からでも伏せからでも）。相手の行動に反応するおやつしごとは対象外
+const workName = c => isReactive(c) ? 'まちぶせしごと' : 'しごと';
+// 自分のメインフェイズに使えるか（手札からでも伏せからでも）。相手の行動に反応するまちぶせしごとは対象外
 function canPlaySpell(pi,c){
   const op=1-pi;
   if(c.kind!=='spell' && c.kind!=='trap') return false;
@@ -398,21 +432,21 @@ async function trapCheck(defPi,type,ctx){
     : (G.diff==='easy' && Math.random()<0.5) ? null : cpuTrap(usable,type,ctx);
   else{
     const src = type==='attack'?ctx.attacker:ctx.card;
-    ch = await trapModal(type,src,ctx.target,usable.map(x=>({name:x.c.name,value:x})));
+    ch = await trapModal(type,src,ctx.target,usable.map(x=>({name:x.c.name,cost:costLabel(x.c),value:x})));
   }
   if(!ch) return null;
   P.st[ch.i]=null; pay(defPi,ch.c);
-  log(`${P.name}は${costLabel(ch.c)}でおやつしごと「${ch.c.name}」を使った！`);
-  await flashTo('all',ch.c,'おやつしごと！',1000);
+  log(`${P.name}は${costLabel(ch.c)}でまちぶせしごと「${ch.c.name}」を使った！`);
+  await flashTo('all',ch.c,'まちぶせ！',1000);
   toGY(ch.c); render();
   return {eff:ch.c.eff,val:ch.c.val,name:ch.c.name};
 }
-/* おやつしごとを使うか聞くモーダル（ホスト・ゲスト共通）。opts: [{name,value}] */
+/* まちぶせしごとを使うか聞くモーダル（ホスト・ゲスト共通）。opts: [{name,value}] */
 function trapModal(type,src,target,opts){
   const what = type==='attack' ? `「${src.name}」(ATK ${atkOf(src)})が${target?`「${target.name}」に`:'あなたに直接'}攻撃してきた！`
     : type==='summon' ? `相手が「${src.name}」を召喚した！` : `相手がしごと「${src.name}」を使った！`;
-  return modal(`<div class="mtitle">${what}</div>${bigHTML(src)}<div class="mtitle" style="margin-top:10px;font-size:14px">おやつしごとを使う？（${O_ICON}1）</div>`,
-    [...opts.map(o=>({label:`「${o.name}」を使う`,value:o.value,cls:'go'})),{label:'使わない',value:null}], false);
+  return modal(`<div class="mtitle">${what}</div>${bigHTML(src)}<div class="mtitle" style="margin-top:10px;font-size:14px">まちぶせしごとを使う？</div>`,
+    [...opts.map(o=>({label:`「${o.name}」を使う（${o.cost||''}）`,value:o.value,cls:'go'})),{label:'使わない',value:null}], false);
 }
 function cpuTrap(usable,type,ctx){
   const by=e=>usable.find(x=>x.c.eff===e);
@@ -741,8 +775,8 @@ async function cpuSpells(phase){
     }
   }
 }
-// おやつしごとを伏せている／持っているなら、おやつを1つ残しておく
-function cpuReserve(){const P=G.p[1]; return (G.diff!=='easy' && [...P.hand,...P.st].some(c=>c && isReactive(c))) ? 1 : 0}
+// 残しておくおやつの数（まちぶせしごとは出勤ハトで払うようになったので、今は0）
+function cpuReserve(){return 0}
 async function cpuSummon(){
   const P=G.p[1];
   for(let guard=0; guard<3 && !G.over && emptyM(1)>=0; guard++){
@@ -797,27 +831,27 @@ async function cpuBattle(){
 /* ---------- misc screens ---------- */
 function showGY(pi){
   const P=G.p[pi];
-  modal(`<div class="mtitle">${P.name}の墓地（${P.gy.length}）</div><div class="loglist">${P.gy.map(c=>'・'+c.name).join('<br>')||'まだ何もない'}</div>`,[{label:'閉じる',value:null}]);
+  modal(`<div class="mtitle">${P.name}の職場（${P.gy.length}）</div><div class="loglist">${P.gy.map(c=>'・'+c.name).join('<br>')||'まだ何もない'}</div>`,[{label:'閉じる',value:null}]);
 }
 function showLog(){
   modal(`<div class="mtitle">デュエルログ</div><div class="loglist">${G.log.slice(-40).reverse().join('<br>')}</div>`,[{label:'閉じる',value:null}]);
 }
 function showRules(){
   modal(`<div class="mtitle">ルール</div><div class="rules">
-  <h4>勝利条件</h4>相手のLP（${START_LP}）を0にするか、相手がドローできなくなったら勝ち。
+  <h4>勝利条件</h4>相手のLP（${START_LP}）を0にするか、相手のおうち（山札）のハトがいなくなってドローできなくなったら勝ち。
+  <h4>場所</h4><b>おうち</b>（山札）からハトが出てきて、<b>公園</b>で戦う。倒されたハトや使い終わったしごとは<b>職場</b>へ行く。
   <h4>ごはん${G_ICON}とおやつ${O_ICON}</h4>自分のターンが来るたびに、ごはん+${INCOME.g}・おやつ+${INCOME.o}。使わなかった分は次のターンに持ち越せる。
-  <h4>ターンの流れ</h4>ドロー・補充 → メイン（召喚・しごと・伏せる）→ バトル → 終了。先攻1ターン目は攻撃できない。
-  <h4>召喚</h4>ノーマルのハトは★の数だけごはん、効果のあるハトは★の数だけおやつを払って出す。ごはん・おやつが足りれば1ターンに何体でも出せる。場はハト3枠・しごと3枠。
-  <h4>バトル</h4>ハトには ⚔ATK と ♥たいりょく がある。ハト同士で戦うと、お互いに相手のATK分だけたいりょくが減り（反撃あり）、0になったら倒れる。減ったたいりょくは次のターンも戻らない。相手の場にハトがいなければ、相手に直接攻撃してATK分のダメージ。
-  <h4>しごと</h4><b>ごはんしごと</b>（${G_ICON}3）は自分のメインフェイズに使う。伏せておいて、あとで使ってもいい（ブラフになる）。<br><b>おやつしごと</b>（${O_ICON}1）は伏せておくと、相手が攻撃・召喚・しごとをしたときに使うか聞かれる（伏せたターンは使えない）。おやつを残しておかないと使えないので注意。<br>「田んぼ」「おやつ棚」のように、場に置いておくと毎ターンの補充が増えるしごともある。
+  <h4>召喚</h4>ノーマルのハトは★の数だけごはん、効果のあるハトは★の数だけおやつを払って公園に出す。足りれば1ターンに何体でも出せる。公園はハト3枠・しごと3枠。
+  <h4>バトル</h4>ハトには ⚔ATK と ♥たいりょく がある。ハト同士で戦うと、お互いに相手のATK分だけたいりょくが減り（反撃あり）、0になったら倒れて職場へ。減ったたいりょくは次のターンも戻らない。相手の公園にハトがいなければ、相手に直接攻撃してATK分のダメージ。先攻1ターン目は攻撃できない。
+  <h4>しごと${W_ICON}</h4>しごとは、職場にいるハト（<b>出勤ハト</b>${W_ICON}）で払う。カードごとに${W_ICON}1〜3。払った出勤ハトは、しごとを終えておうちの一番下に帰る。やられるほどしごとが使えるので、逆転のチャンスになる。<br><b>しごと</b>は自分のメインフェイズに使う。伏せておいて、あとで使ってもいい（ブラフになる）。<br><b>まちぶせしごと</b>は伏せておくと、相手が攻撃・召喚・しごとをしたときに使うか聞かれる（伏せたターンは使えない）。<br>「田んぼ」「おやつ棚」などの補充のしごとだけは、ごはん・おやつで払う。
   </div>`,[{label:'わかった',value:null}]);
 }
 let gfilter='all';
 function openGallery(){ show('gallery'); drawGallery(); }
 function drawGallery(){
-  const tabs=[['all','ぜんぶ'],['monster','ハト'],['spell','ごはんしごと'],['trap','おやつしごと']];
+  const tabs=[['all','ぜんぶ'],['monster','ハト'],['spell','しごと'],['trap','まちぶせ']];
   $('#gtabs').innerHTML=tabs.map(([k,l])=>`<button class="tab ${gfilter===k?'on':''}" onclick="gfilter='${k}';drawGallery()">${l}</button>`).join('');
-  const list=DB.filter(c=>gfilter==='all'||c.kind===gfilter);
+  const list=PLAY.filter(c=>gfilter==='all'||c.kind===gfilter);
   $('#ggrid').innerHTML=list.map(c=>`<div onclick="modal(bigHTML(byId['${c.id}']),[{label:'閉じる',value:null}])">${cardHTML(c,{rar:1})}</div>`).join('');
 }
 /* ---------- casual ---------- */
@@ -893,8 +927,8 @@ function drawBuilder(){
   const cnt={monster:0,spell:0,trap:0}; SAVE.deck.forEach(i=>cnt[byId[SAVE.coll[i]].kind]++);
   $('#dcount').className='dcount '+(ok?'ok':'ng');
   $('#dcount').textContent=`デッキ ${n}/30`;
-  $('#dbreak').textContent=`ハト${cnt.monster}・ごはんしごと${cnt.spell}・おやつしごと${cnt.trap}${n<20?'（あと'+(20-n)+'枚以上）':''}`;
-  const tabs=[['all','ぜんぶ'],['in','デッキ'],['monster','ハト'],['spell','ごはんしごと'],['trap','おやつしごと']];
+  $('#dbreak').textContent=`ハト${cnt.monster}・しごと${cnt.spell}・まちぶせ${cnt.trap}${n<20?'（あと'+(20-n)+'枚以上）':''}`;
+  const tabs=[['all','ぜんぶ'],['in','デッキ'],['monster','ハト'],['spell','しごと'],['trap','まちぶせ']];
   $('#btabs').innerHTML=tabs.map(([k,l])=>`<button class="tab ${bfilter===k?'on':''}" onclick="bfilter='${k}';drawBuilder()">${l}</button>`).join('');
   const list=SAVE.coll.map((id,i)=>({i,c:byId[id]}))
     .filter(x=>bfilter==='all'||(bfilter==='in'?inD.has(x.i):x.c.kind===bfilter))

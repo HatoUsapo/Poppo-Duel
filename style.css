@@ -219,3 +219,9 @@ button{font-family:inherit;cursor:pointer}
 .card .bar .sh{color:#ff9bb0}
 .card .bar .sh .dn{color:#ff5a5a}
 .card .bar .batk{font-size:9px;letter-spacing:-.3px}
+
+/* 💼 出勤ハトで払うしごと */
+.card .bar .blv.w,.cost.w{color:#9fd3ff}
+.lpnum{white-space:nowrap}
+.chips{gap:4px}
+.chip{padding:2px 5px}
