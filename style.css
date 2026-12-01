@@ -196,3 +196,26 @@ button{font-family:inherit;cursor:pointer}
 .odiv{text-align:center;color:var(--sub);font-size:12px;margin:6px 0 10px}
 .ostatus{text-align:center;color:var(--ink);font-size:13px;margin-top:16px;line-height:1.6}
 .ocode{font-size:40px;font-weight:900;letter-spacing:10px;color:var(--gold);margin:6px 0}
+
+/* 手札などの★とATKを分けて表示（★4 1500 が 41500 に見えないように） */
+.card .bar.split{justify-content:space-between;padding:0 4px}
+.card .bar .blv{color:#f2c94c;font-size:9px;letter-spacing:-.5px}
+.card .bar .batk{color:#fff}
+
+/* 自分の伏せカード：中身は見えるが「伏せ」と分かるように */
+.card.small.setc{opacity:.8}
+.card.small.setc::after{content:"伏";position:absolute;right:1px;bottom:1px;font-size:9px;font-weight:900;line-height:1;padding:2px 3px;border-radius:3px;background:#1b2133;color:#f2d27a}
+
+/* ごはん・おやつ */
+.chip.res{color:var(--ink);border-color:#6b5a2a;background:#2a2412;font-weight:800}
+.card .bar .blv.g,.cost.g{color:#ffe08a}
+.card .bar .blv.o,.cost.o{color:#ffb3d9}
+.card .bar .blv{font-size:10px}
+.stars .cost{font-size:12px;font-weight:800;letter-spacing:0}
+.card.small.farm{box-shadow:0 0 0 2px #7dd37d,0 0 8px rgba(125,211,125,.5)}
+
+/* ⚔ATK ♥たいりょく */
+.card .bar .sa{color:#fff}
+.card .bar .sh{color:#ff9bb0}
+.card .bar .sh .dn{color:#ff5a5a}
+.card .bar .batk{font-size:9px;letter-spacing:-.3px}

@@ -1,7 +1,7 @@
 /* ===== 通信対戦（PeerJS / WebRTC） =====
  * ホスト（部屋を作った側）がゲームを進行する。p0=ホスト, p1=ゲスト。
- * ゲスト → ホスト : hello（名前・デッキ）, act（操作）, trapAns（罠を使うか）
- * ホスト → ゲスト : state（ゲスト視点の盤面）, flash / float（演出）, trap（罠の確認）, over（勝敗）
+ * ゲスト → ホスト : hello（名前・デッキ）, act（操作）, trapAns（おやつしごとを使うか）
+ * ホスト → ゲスト : state（ゲスト視点の盤面）, flash / float（演出）, trap（おやつしごとの確認）, over（勝敗）
  * 伏せカード・手札・山札の中身は相手に送らない。
  */
 const NET_PREFIX = 'poppoduel-v1-';
@@ -141,7 +141,7 @@ function netRematch(){
   const hostDeck = NET.hostDeck || randomDeckIds('normal');
   newGame(hostDeck, NET.guestDeck, 'normal', 'online', {names:[NET.name, NET.guestName]});
 }
-// ホスト：罠を使うかゲストに聞く
+// ホスト：おやつしごとを使うかゲストに聞く
 function netAskTrap(usable,type,ctx){
   return new Promise(res=>{
     if(!NET || !NET.conn){ res(null); return; }
@@ -150,12 +150,12 @@ function netAskTrap(usable,type,ctx){
     netSend({t:'trap',type,src:src.uid,srcId:src.id,tgt:ctx.target?ctx.target.uid:null,opts:usable.map(x=>({i:x.i,name:x.c.name}))});
   });
 }
-// ゲスト：罠の確認モーダルを出して返事する
+// ゲスト：おやつしごとの確認モーダルを出して返事する
 async function guestTrap(m){
   const src = findCard(m.src) || byId[m.srcId];
   const tgt = m.tgt!=null ? findCard(m.tgt) : null;
   if(!src) { netSend({t:'trapAns',i:null}); return; }
-  const v = await trapModal(m.type, src, tgt, (m.opts||[]).map(o=>({name:escName(o.name)||'罠',value:o.i})));
+  const v = await trapModal(m.type, src, tgt, (m.opts||[]).map(o=>({name:escName(o.name)||'おやつしごと',value:o.i})));
   netSend({t:'trapAns',i:v==null?null:v});
 }
 
@@ -164,12 +164,12 @@ async function guestTrap(m){
 function cardView(c,hide){
   if(!c) return null;
   if(hide) return {h:1,uid:c.uid,owner:1-c.owner};
-  return {id:c.id,uid:c.uid,owner:1-c.owner,atkMod:c.atkMod,defMod:c.defMod,tmp:c.tmp,pos:c.pos,sumT:c.sumT,posT:c.posT,atkUsed:c.atkUsed,guardT:c.guardT,setT:c.setT};
+  return {id:c.id,uid:c.uid,owner:1-c.owner,atkMod:c.atkMod,hpMod:c.hpMod,dmg:c.dmg,tmp:c.tmp,sumT:c.sumT,atkUsed:c.atkUsed,guardT:c.guardT,setT:c.setT,faceUp:!!c.faceUp};
 }
 function viewForGuest(){
-  const pv=(P,own)=>({name:P.name,lp:P.lp,deckN:P.deck.length,
+  const pv=(P,own)=>({name:P.name,lp:P.lp,gohan:P.gohan,oyatsu:P.oyatsu,deckN:P.deck.length,
     hand: own ? P.hand.map(c=>cardView(c)) : P.hand.length,
-    m:P.m.map(c=>cardView(c)), st:P.st.map(c=>cardView(c,!own)), gy:P.gy.map(c=>cardView(c))});
+    m:P.m.map(c=>cardView(c)), st:P.st.map(c=>cardView(c,!own && !(c && c.faceUp))), gy:P.gy.map(c=>cardView(c))});
   return {gid:G.gid, p:[pv(G.p[1],true),pv(G.p[0],false)], turn:G.turn, cur:1-G.cur, phase:G.phase, ns:G.ns,
     over:G.over, busy:G.busy, fx:G.fx, log:G.log.slice(-40), battleEnded:G.battleEnded};
 }
@@ -189,7 +189,7 @@ function applyState(v){
   if(!v || !Array.isArray(v.p)) return;
   const newGameStarted = !G || !G.online || G.gid!==v.gid;
   const keepSel = newGameStarted ? null : G.sel;
-  const pl = P=>({name:escName(P.name), lp:+P.lp||0, deck:{length:+P.deckN||0},
+  const pl = P=>({name:escName(P.name), lp:+P.lp||0, gohan:+P.gohan||0, oyatsu:+P.oyatsu||0, deck:{length:+P.deckN||0},
     hand: Array.isArray(P.hand) ? P.hand.map(cardFrom).filter(Boolean) : Array.from({length:Math.min(+P.hand||0,60)},()=>({hidden:1})),
     m:(P.m||[]).map(cardFrom), st:(P.st||[]).map(cardFrom), gy:(P.gy||[]).map(cardFrom).filter(Boolean)});
   G={p:v.p.map(pl), turn:v.turn, cur:v.cur, phase:v.phase, ns:!!v.ns, over:!!v.over, busy:!!v.busy,
